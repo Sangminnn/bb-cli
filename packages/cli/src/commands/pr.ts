@@ -78,22 +78,34 @@ export function registerPr(program: Command): void {
     .option('-H, --head <branch>', 'source branch')
     .option('-B, --base <branch>', 'destination branch', 'main')
     .option('--close-source-branch', 'close source branch after merge')
+    .option('--default-reviewers', 'Add repository default reviewers except the current user')
+    .option('-r, --reviewer <reviewer...>', 'Add reviewers by display name, nickname, {uuid} or account id')
     .option('--json', 'Print raw JSON')
-    .action(async (options: { repo?: string; title?: string; body?: string; head?: string; base: string; closeSourceBranch?: boolean; json?: boolean }) => {
+    .action(async (options: { repo?: string; title?: string; body?: string; head?: string; base: string; closeSourceBranch?: boolean; defaultReviewers?: boolean; reviewer?: string[]; json?: boolean }) => {
       const { client, ref } = await context(options.repo);
       const title = options.title ?? await prompt('Title');
       const source = options.head ?? await prompt('Source branch');
       const destination = options.base ?? await prompt('Destination branch', { defaultValue: 'main' });
       const body = options.body ?? await prompt('Description', { defaultValue: '' });
+      const requestBody: Record<string, unknown> = {
+        title,
+        description: body,
+        source: { branch: { name: source } },
+        destination: { branch: { name: destination } },
+        close_source_branch: Boolean(options.closeSourceBranch),
+      };
+
+      const reviewers = [
+        ...(options.defaultReviewers ? await loadDefaultReviewers(client, ref) : []),
+        ...(options.reviewer?.length ? await resolveReviewers(client, ref, options.reviewer) : []),
+      ];
+      if (options.defaultReviewers || reviewers.length > 0) {
+        requestBody.reviewers = reviewers;
+      }
+
       const result = await client.request(`${repoPath(ref)}/pullrequests`, {
         method: 'POST',
-        body: {
-          title,
-          description: body,
-          source: { branch: { name: source } },
-          destination: { branch: { name: destination } },
-          close_source_branch: Boolean(options.closeSourceBranch),
-        },
+        body: requestBody,
       });
       if (options.json) return printJson(result);
       printPr(result);
@@ -132,6 +144,95 @@ async function context(repo?: string): Promise<{ client: BitbucketClient; ref: A
   const credentials = await loadCredentials();
   const ref = await inferRepoRef(repo);
   return { client: new BitbucketClient(credentials), ref };
+}
+
+async function loadDefaultReviewers(client: BitbucketClient, ref: Awaited<ReturnType<typeof inferRepoRef>>): Promise<Array<{ uuid: string }>> {
+  const [currentUser, defaultReviewers] = await Promise.all([
+    client.request('/user'),
+    client.request(`${repoPath(ref)}/default-reviewers`),
+  ]);
+
+  if (!isRecord(defaultReviewers) || !Array.isArray(defaultReviewers.values)) return [];
+
+  return defaultReviewers.values.flatMap((reviewer): Array<{ uuid: string }> => {
+    if (!isRecord(reviewer) || typeof reviewer.uuid !== 'string' || isSameUser(reviewer, currentUser)) return [];
+    return [{ uuid: reviewer.uuid }];
+  });
+}
+
+type ReviewerRef = { uuid: string } | { account_id: string };
+
+const UUID_PATTERN = /^\{[0-9a-f-]+\}$/i;
+const ACCOUNT_ID_PATTERN = /^\d+:[0-9a-f-]+$/i;
+
+async function resolveReviewers(
+  client: BitbucketClient,
+  ref: Awaited<ReturnType<typeof inferRepoRef>>,
+  queries: string[],
+): Promise<ReviewerRef[]> {
+  const directReviewer = (query: string): ReviewerRef | undefined => {
+    if (UUID_PATTERN.test(query)) return { uuid: query };
+    if (ACCOUNT_ID_PATTERN.test(query)) return { account_id: query };
+    return undefined;
+  };
+  const nameQueries = queries.filter((query) => !directReviewer(query));
+  const members = nameQueries.length > 0 ? await loadWorkspaceMembers(client, ref.workspace) : [];
+
+  return queries.map((query) => directReviewer(query) ?? findMemberByName(members, query));
+}
+
+type WorkspaceMember = { uuid: string; displayName: string; nickname?: string };
+
+async function loadWorkspaceMembers(client: BitbucketClient, workspace: string): Promise<WorkspaceMember[]> {
+  const members: WorkspaceMember[] = [];
+  let path: string | undefined = `/workspaces/${encodeURIComponent(workspace)}/members?pagelen=100`;
+  while (path) {
+    const page = await client.request(path);
+    if (!isRecord(page) || !Array.isArray(page.values)) break;
+    members.push(...page.values.flatMap(toWorkspaceMember));
+    path = typeof page.next === 'string' ? nextPagePath(page.next) : undefined;
+  }
+  return members;
+}
+
+function toWorkspaceMember(membership: unknown): WorkspaceMember[] {
+  if (!isRecord(membership) || !isRecord(membership.user)) return [];
+  const { uuid, display_name: displayName, nickname } = membership.user;
+  if (typeof uuid !== 'string' || typeof displayName !== 'string') return [];
+  return [{ uuid, displayName, nickname: typeof nickname === 'string' ? nickname : undefined }];
+}
+
+function nextPagePath(nextUrl: string): string {
+  const url = new URL(nextUrl);
+  return `${url.pathname}${url.search}`;
+}
+
+function findMemberByName(members: WorkspaceMember[], query: string): ReviewerRef {
+  const normalizedQuery = query.trim().toLowerCase();
+  const names = (member: WorkspaceMember) => [member.displayName, member.nickname ?? ''].map((name) => name.toLowerCase());
+  const exactMatches = members.filter((member) => names(member).includes(normalizedQuery));
+  const partialMatches = members.filter((member) => names(member).some((name) => name.includes(normalizedQuery)));
+  const matches = exactMatches.length > 0 ? exactMatches : partialMatches;
+
+  if (matches.length === 1) return { uuid: matches[0].uuid };
+  if (matches.length === 0) throw new CliError(`No workspace member matches reviewer "${query}".`);
+  const candidates = matches.map((member) => `${member.displayName} ${member.uuid}`).join(', ');
+  throw new CliError(`Reviewer "${query}" matches several members: ${candidates}. Use a more specific name or the {uuid}.`);
+}
+
+function isSameUser(first: unknown, second: unknown): boolean {
+  const firstIdentity = userIdentity(first);
+  const secondIdentity = userIdentity(second);
+  return (firstIdentity.accountId !== undefined && firstIdentity.accountId === secondIdentity.accountId)
+    || (firstIdentity.uuid !== undefined && firstIdentity.uuid === secondIdentity.uuid);
+}
+
+function userIdentity(value: unknown): { accountId?: string; uuid?: string } {
+  if (!isRecord(value)) return {};
+  return {
+    accountId: typeof value.account_id === 'string' ? value.account_id : undefined,
+    uuid: typeof value.uuid === 'string' ? value.uuid.replace(/[{}]/g, '') : undefined,
+  };
 }
 
 async function fetchPullRequestDiff(client: BitbucketClient, ref: Awaited<ReturnType<typeof inferRepoRef>>, id: string): Promise<string> {
