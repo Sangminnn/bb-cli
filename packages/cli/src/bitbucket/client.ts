@@ -7,6 +7,11 @@ export type RequestOptions = {
   headers?: Record<string, string>;
 };
 
+export type UploadFile = {
+  name: string;
+  content: Uint8Array;
+};
+
 export class BitbucketClient {
   private readonly baseUrl = (process.env.BB_API_BASE_URL ?? 'https://api.bitbucket.org/2.0').replace(/\/$/, '');
 
@@ -63,6 +68,29 @@ export class BitbucketClient {
       throw new CliError(`Bitbucket API error: ${message}`, response.status === 401 ? 2 : 1);
     }
     return text;
+  }
+
+  async uploadFiles(path: string, files: UploadFile[]): Promise<unknown> {
+    const form = new FormData();
+    for (const file of files) {
+      form.append('files', new Blob([new Uint8Array(file.content)]), file.name);
+    }
+
+    const response = await fetch(this.urlFor(path), {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${this.credentials.username}:${this.credentials.appPassword}`).toString('base64')}`,
+        Accept: 'application/json',
+      },
+      body: form,
+    });
+
+    const payload = parseMaybeJson(await response.text());
+    if (!response.ok) {
+      const message = extractErrorMessage(payload) ?? `${response.status} ${response.statusText}`;
+      throw new CliError(`Bitbucket API error: ${message}`, response.status === 401 ? 2 : 1);
+    }
+    return payload;
   }
 
   private urlFor(path: string): string {

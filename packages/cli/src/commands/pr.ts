@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { parse } from 'node:path';
 import { Command } from 'commander';
 import { BitbucketClient } from '../bitbucket/client.js';
 import { loadCredentials } from '../config/credentials.js';
@@ -111,6 +114,23 @@ export function registerPr(program: Command): void {
       printPr(result);
     });
 
+  pr.command('attach')
+    .description('Upload images to the repository downloads and print Markdown for a pull request description')
+    .argument('<files...>', 'image files to upload')
+    .option('-R, --repo <repo>', 'workspace/repo')
+    .option('--json', 'Print raw JSON')
+    .action(async (files: string[], options: { repo?: string; json?: boolean }) => {
+      const { client, ref } = await context(options.repo);
+      const attachments = await Promise.all(files.map(readAttachment));
+      await client.uploadFiles(`${repoPath(ref)}/downloads`, attachments);
+      const uploaded = attachments.map((attachment) => {
+        const url = `https://bitbucket.org/${ref.workspace}/${ref.repo}/downloads/${encodeURIComponent(attachment.name)}`;
+        return { file: attachment.file, name: attachment.name, url, markdown: `![${attachment.label}](${url})` };
+      });
+      if (options.json) return printJson(uploaded);
+      for (const { markdown } of uploaded) console.log(markdown);
+    });
+
   pr.command('merge')
     .description('Merge a pull request')
     .argument('<id>', 'pull request id')
@@ -144,6 +164,17 @@ async function context(repo?: string): Promise<{ client: BitbucketClient; ref: A
   const credentials = await loadCredentials();
   const ref = await inferRepoRef(repo);
   return { client: new BitbucketClient(credentials), ref };
+}
+
+type Attachment = { file: string; name: string; label: string; content: Uint8Array };
+
+async function readAttachment(file: string): Promise<Attachment> {
+  const content = await readFile(file).catch(() => {
+    throw new CliError(`Could not read file "${file}".`);
+  });
+  const { name: label, ext } = parse(file);
+  const contentHash = createHash('sha256').update(content).digest('hex').slice(0, 8);
+  return { file, name: `${label}-${contentHash}${ext}`, label, content };
 }
 
 async function loadDefaultReviewers(client: BitbucketClient, ref: Awaited<ReturnType<typeof inferRepoRef>>): Promise<Array<{ uuid: string }>> {
