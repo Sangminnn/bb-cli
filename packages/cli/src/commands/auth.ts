@@ -42,13 +42,13 @@ export function registerAuth(program: Command): void {
       }
 
       if (!options.withToken) {
-        console.log('Open Bitbucket API token settings, create a token with the repository and pull request scopes needed by this CLI, then paste it here.');
-        const tokenUrl = 'https://id.atlassian.com/manage-profile/security/api-tokens';
+        console.log(tokenGuide());
+        console.log('');
         if (options.open === false) {
-          console.log(tokenUrl);
+          console.log(TOKEN_SETTINGS_URL);
         } else {
-          console.log('Opening Bitbucket API token settings in your browser.');
-          openUrl(tokenUrl);
+          console.log('Opening the API token page in your browser.');
+          openUrl(TOKEN_SETTINGS_URL);
         }
       }
 
@@ -63,6 +63,13 @@ export function registerAuth(program: Command): void {
       if (storage === 'plaintext') {
         console.log(`Warning: token stored in plain text at ${configPath()}.`);
       }
+    });
+
+  auth.command('guide')
+    .description('Show how to create the Bitbucket API token this CLI needs')
+    .option('--agent', 'Print a prompt for a browser automation agent instead of steps for a person')
+    .action((options: { agent?: boolean }) => {
+      console.log(options.agent ? tokenAgentPrompt() : `${tokenGuide()}\n\n${tokenStorageGuide()}`);
     });
 
   auth.command('status')
@@ -87,6 +94,73 @@ export function registerAuth(program: Command): void {
       await removeConfig();
       console.log('Logged out.');
     });
+}
+
+const TOKEN_SETTINGS_URL = 'https://id.atlassian.com/manage-profile/security/api-tokens';
+
+const TOKEN_SCOPES = [
+  { scope: 'read:user:bitbucket', usedFor: 'checking the login (bb auth login)' },
+  { scope: 'read:repository:bitbucket', usedFor: 'reading repositories (bb repo view)' },
+  { scope: 'write:repository:bitbucket', usedFor: 'uploading images (bb pr attach)' },
+  { scope: 'read:pullrequest:bitbucket', usedFor: 'reading pull requests and default reviewers' },
+  { scope: 'write:pullrequest:bitbucket', usedFor: 'creating and merging pull requests' },
+];
+
+function tokenGuide(): string {
+  const scopeLines = TOKEN_SCOPES.map(({ scope, usedFor }) => `     - ${scope}: ${usedFor}`);
+  return [
+    'Create a Bitbucket API token:',
+    `  1. Open ${TOKEN_SETTINGS_URL}`,
+    '  2. Select "Create API token with scopes".',
+    '  3. Enter a name (for example "bb-cli") and an expiry date, then select "Next".',
+    '  4. Select "Bitbucket" as the app, then select "Next".',
+    '  5. Select these scopes, then select "Next":',
+    ...scopeLines,
+    '  6. Select "Create token" and copy the token. It is shown only once.',
+    '',
+    'An agent with a browser can do steps 1-6 for you: run `bb auth guide --agent` and give it the output.',
+  ].join('\n');
+}
+
+function tokenStorageGuide(): string {
+  return [
+    'Then save the token one of two ways:',
+    '',
+    '  A. Login (recommended): the token goes to the OS credential store.',
+    '       bb auth login --with-token',
+    '',
+    '  B. Shell profile: for terminals or scripts where a login prompt cannot run.',
+    '     Add these lines to ~/.zshrc, then open a new terminal:',
+    "       export BITBUCKET_USERNAME='your Atlassian account email'",
+    "       export BITBUCKET_TOKEN='the token'",
+    '     The token is stored as plain text, and these variables override a saved login.',
+    '',
+    'Check either way with `bb auth status`.',
+  ].join('\n');
+}
+
+function tokenAgentPrompt(): string {
+  const scopeLines = TOKEN_SCOPES.map(({ scope }) => `   - ${scope}`);
+  return [
+    'Create a Bitbucket API token for me in the browser. I am already signed in to Atlassian.',
+    '',
+    `1. Open ${TOKEN_SETTINGS_URL}`,
+    '2. Select "Create API token with scopes".',
+    '3. Name it "bb-cli", set the expiry date to the latest date the form allows, and select "Next".',
+    '4. Select "Bitbucket" as the app and select "Next".',
+    '5. Select exactly these scopes and no others, then select "Next":',
+    ...scopeLines,
+    '6. On the review page, check that the name and the five scopes match, then select "Create token".',
+    '7. Stop on the page that shows the new token and tell me it is ready.',
+    '',
+    'Rules:',
+    '- Do not read, copy, print, or store the token value. I will copy it from the page myself.',
+    '- If a sign-in, password, or two-step verification screen appears, stop and hand it to me.',
+    '- If a scope in the list is missing from the page, stop and tell me which one. Do not pick a substitute.',
+    '- Do not change or revoke any existing token.',
+    '',
+    'After you stop, I will save the token myself (`bb auth guide` shows how).',
+  ].join('\n');
 }
 
 function openUrl(url: string): void {
