@@ -29,6 +29,28 @@ test('BitbucketClient sends basic auth and parses JSON', async () => {
   }
 });
 
+test('BitbucketClient sends bearer auth for OAuth credentials', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer access-token');
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    const client = new BitbucketClient({
+      type: 'oauth',
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+      expiresAt: Date.now() + 3600_000,
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+    });
+    assert.deepEqual(await client.request('/repositories/team/repo'), { ok: true });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('BitbucketClient can fetch text responses such as PR diffs', async () => {
   const originalFetch = globalThis.fetch;
   try {

@@ -87,12 +87,26 @@ bb --help
 
 ## Authentication
 
-The MVP uses Bitbucket Cloud username + app password/API token authentication.
+By default, `bb auth login` opens Bitbucket's API token page in your browser, verifies the pasted token with `/user`, and stores it in the OS credential store when available:
 
 ```bash
 bb auth login
 bb auth status
 bb auth logout
+```
+
+For headless usage or an existing token:
+
+```bash
+bb auth login --with-token
+```
+
+Custom OAuth consumer auth is available for advanced use:
+
+```bash
+BITBUCKET_OAUTH_CLIENT_ID=consumer-key \
+BITBUCKET_OAUTH_CLIENT_SECRET=consumer-secret \
+bb auth login --oauth
 ```
 
 For non-interactive usage:

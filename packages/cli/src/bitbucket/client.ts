@@ -21,7 +21,7 @@ export class BitbucketClient {
     const url = this.urlFor(path);
 
     const headers: Record<string, string> = {
-      Authorization: `Basic ${Buffer.from(`${this.credentials.username}:${this.credentials.appPassword}`).toString('base64')}`,
+      Authorization: authorizationHeader(this.credentials),
       Accept: 'application/json',
       ...options.headers,
     };
@@ -55,7 +55,7 @@ export class BitbucketClient {
     const response = await fetch(url, {
       method: options.method ?? 'GET',
       headers: {
-        Authorization: `Basic ${Buffer.from(`${this.credentials.username}:${this.credentials.appPassword}`).toString('base64')}`,
+        Authorization: authorizationHeader(this.credentials),
         Accept: 'text/plain, text/x-diff, text/x-patch, */*',
         ...options.headers,
       },
@@ -79,7 +79,7 @@ export class BitbucketClient {
     const response = await fetch(this.urlFor(path), {
       method: 'POST',
       headers: {
-        Authorization: `Basic ${Buffer.from(`${this.credentials.username}:${this.credentials.appPassword}`).toString('base64')}`,
+        Authorization: authorizationHeader(this.credentials),
         Accept: 'application/json',
       },
       body: form,
@@ -101,6 +101,13 @@ export class BitbucketClient {
     }
     return `${this.baseUrl}${normalizedPath}`;
   }
+}
+
+function authorizationHeader(credentials: Credentials): string {
+  if (credentials.type === 'oauth') {
+    return `Bearer ${credentials.accessToken}`;
+  }
+  return `Basic ${Buffer.from(`${credentials.username}:${credentials.appPassword}`).toString('base64')}`;
 }
 
 function parseMaybeJson(text: string): unknown {

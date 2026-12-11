@@ -21,13 +21,27 @@ npm run dev -- --help
 
 ## Authentication
 
-For the MVP, authenticate with a Bitbucket Cloud username and app password/API token:
+By default, `bb auth login` opens Bitbucket's API token page in your browser, verifies the pasted token with `/user`, and stores it in the OS credential store when available:
 
 ```bash
 bb auth login
 ```
 
-Credentials are stored at `~/.config/bb-cli/config.json` unless `BB_CONFIG_HOME` is set.
+For headless usage or an existing token:
+
+```bash
+bb auth login --with-token
+```
+
+Custom OAuth consumer auth is available for advanced use:
+
+```bash
+BITBUCKET_OAUTH_CLIENT_ID=consumer-key \
+BITBUCKET_OAUTH_CLIENT_SECRET=consumer-secret \
+bb auth login --oauth
+```
+
+Credential metadata is stored at `~/.config/bb-cli/config.json` unless `BB_CONFIG_HOME` is set.
 
 You can also use environment variables for non-interactive usage:
 
