@@ -104,6 +104,7 @@ const TOKEN_SCOPES = [
   { scope: 'write:repository:bitbucket', usedFor: 'uploading images (bb pr attach)' },
   { scope: 'read:pullrequest:bitbucket', usedFor: 'reading pull requests and default reviewers' },
   { scope: 'write:pullrequest:bitbucket', usedFor: 'creating and merging pull requests' },
+  { scope: 'read:workspace:bitbucket', usedFor: 'finding reviewers by name (bb pr create --reviewer)' },
 ];
 
 function tokenGuide(): string {
@@ -150,7 +151,7 @@ function tokenAgentPrompt(): string {
     '4. Select "Bitbucket" as the app and select "Next".',
     '5. Select exactly these scopes and no others, then select "Next":',
     ...scopeLines,
-    '6. On the review page, check that the name and the five scopes match, then select "Create token".',
+    '6. On the review page, check that the name and the scopes match the list above, then select "Create token".',
     '7. Stop on the page that shows the new token and tell me it is ready.',
     '',
     'Rules:',
