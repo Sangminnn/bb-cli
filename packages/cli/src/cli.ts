@@ -4,6 +4,7 @@ import { registerApi } from './commands/api.js';
 import { registerAuth } from './commands/auth.js';
 import { registerPr } from './commands/pr.js';
 import { registerRepo } from './commands/repo.js';
+import { registerSearch } from './commands/search.js';
 import { CliError } from './errors.js';
 
 const program = new Command();
@@ -17,6 +18,7 @@ registerAuth(program);
 registerApi(program);
 registerRepo(program);
 registerPr(program);
+registerSearch(program);
 
 program.showHelpAfterError();
 
