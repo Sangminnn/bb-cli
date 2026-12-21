@@ -78,18 +78,23 @@ export function registerPr(program: Command): void {
     .option('-R, --repo <repo>', 'workspace/repo')
     .option('-t, --title <title>', 'pull request title')
     .option('-b, --body <body>', 'pull request description')
+    .option('--body-file <file>', 'read the pull request description from a file')
     .option('-H, --head <branch>', 'source branch')
     .option('-B, --base <branch>', 'destination branch', 'main')
     .option('--close-source-branch', 'close source branch after merge')
     .option('--default-reviewers', 'Add repository default reviewers except the current user')
     .option('-r, --reviewer <reviewer...>', 'Add reviewers by display name, nickname, {uuid} or account id')
     .option('--json', 'Print raw JSON')
-    .action(async (options: { repo?: string; title?: string; body?: string; head?: string; base: string; closeSourceBranch?: boolean; defaultReviewers?: boolean; reviewer?: string[]; json?: boolean }) => {
+    .action(async (options: { repo?: string; title?: string; body?: string; bodyFile?: string; head?: string; base: string; closeSourceBranch?: boolean; defaultReviewers?: boolean; reviewer?: string[]; json?: boolean }) => {
+      if (options.body !== undefined && options.bodyFile !== undefined) {
+        throw new CliError('Use either --body or --body-file, not both.');
+      }
+      const bodyFromFile = options.bodyFile === undefined ? undefined : await readBodyFile(options.bodyFile);
       const { client, ref } = await context(options.repo);
       const title = options.title ?? await prompt('Title');
       const source = options.head ?? await prompt('Source branch');
       const destination = options.base ?? await prompt('Destination branch', { defaultValue: 'main' });
-      const body = options.body ?? await prompt('Description', { defaultValue: '' });
+      const body = bodyFromFile ?? options.body ?? await prompt('Description', { defaultValue: '' });
       const requestBody: Record<string, unknown> = {
         title,
         description: body,
@@ -167,6 +172,12 @@ async function context(repo?: string): Promise<{ client: BitbucketClient; ref: A
 }
 
 type Attachment = { file: string; name: string; label: string; content: Uint8Array };
+
+async function readBodyFile(file: string): Promise<string> {
+  return readFile(file, 'utf8').catch(() => {
+    throw new CliError(`Could not read file "${file}".`);
+  });
+}
 
 async function readAttachment(file: string): Promise<Attachment> {
   const content = await readFile(file).catch(() => {
