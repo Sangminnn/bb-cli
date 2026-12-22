@@ -10,6 +10,7 @@ import { checkoutPullRequest } from '../git/checkout.js';
 import { inferRepoRef, repoPath } from '../git/remote.js';
 import { prompt } from '../prompt.js';
 import { planReviewComments, type ReviewCommentPlan } from '../review-comments.js';
+import { findFreePort, startLiveCommentSync } from '../review-live.js';
 import { openReviewUi } from '../review-ui.js';
 
 export function registerPr(program: Command): void {
@@ -67,11 +68,27 @@ export function registerPr(program: Command): void {
     .option('--agent', 'Enable agent ping-pong in review UI')
     .option('--mode <mode>', 'review UI diff mode: split or unified', 'split')
     .option('--clean', 'Start with a clean review session')
-    .action(async (id: string, options: { repo?: string; agent?: boolean; mode: 'split' | 'unified'; clean?: boolean }) => {
+    .option('--live', 'Experimental: post each comment you submit in the review UI to the pull request right away')
+    .action(async (id: string, options: { repo?: string; agent?: boolean; mode: 'split' | 'unified'; clean?: boolean; live?: boolean }) => {
       const { client, ref } = await context(options.repo);
       const diff = await fetchPullRequestDiff(client, ref, id);
       const metadata = await fetchPullRequestMetadata(client, ref, id).catch(() => undefined);
-      await openReviewUi({ diff, agent: options.agent, mode: options.mode, clean: options.clean, metadata });
+      if (!options.live) {
+        await openReviewUi({ diff, agent: options.agent, mode: options.mode, clean: options.clean, metadata });
+        return;
+      }
+      const port = await findFreePort();
+      const commentsPath = `${repoPath(ref)}/pullrequests/${encodeURIComponent(id)}/comments`;
+      console.log(`LIVE Comments you submit in the review UI are posted to pull request #${id} right away.`);
+      const stopSync = startLiveCommentSync({
+        port,
+        postComment: async (body) => {
+          const result = await client.request(commentsPath, { method: 'POST', body });
+          if (!isRecord(result) || typeof result.id !== 'number') throw new CliError('The response has no comment id.');
+          return result.id;
+        },
+      });
+      await openReviewUi({ diff, agent: options.agent, mode: options.mode, clean: true, metadata, port }).finally(stopSync);
     });
 
   pr.command('create')
@@ -162,7 +179,7 @@ export function registerPr(program: Command): void {
       const posted: Array<{ threadId: string; label: string; commentIds: number[] }> = [];
       for (const plan of plans) {
         const commentIds: number[] = [];
-        for (const raw of plan.bodies) {
+        for (const { body: raw } of plan.messages) {
           const parentId = commentIds[0];
           const body = parentId === undefined ? { content: { raw }, inline: plan.inline } : { content: { raw }, parent: { id: parentId } };
           const result = await client.request(path, { method: 'POST', body }).catch((error: unknown) => {
@@ -251,9 +268,9 @@ function printReviewPlans(plans: ReviewCommentPlan[]): void {
   }
   for (const plan of plans) {
     console.log(plan.label);
-    plan.bodies.forEach((body, index) => console.log(`  ${index === 0 ? 'comment' : 'reply'}: ${body}`));
+    plan.messages.forEach(({ body }, index) => console.log(`  ${index === 0 ? 'comment' : 'reply'}: ${body}`));
   }
-  console.log(`Would post ${plans.reduce((total, plan) => total + plan.bodies.length, 0)} comments in ${plans.length} threads.`);
+  console.log(`Would post ${plans.reduce((total, plan) => total + plan.messages.length, 0)} comments in ${plans.length} threads.`);
 }
 
 type Attachment = { file: string; name: string; label: string; content: Uint8Array };

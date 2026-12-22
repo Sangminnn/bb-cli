@@ -14,6 +14,7 @@ export type ReviewUiOptions = {
   mode?: 'split' | 'unified';
   clean?: boolean;
   metadata?: unknown;
+  port?: number;
 };
 
 export async function openReviewUi(options: ReviewUiOptions): Promise<void> {
@@ -27,6 +28,7 @@ export async function openReviewUi(options: ReviewUiOptions): Promise<void> {
   if (options.agent !== true) args.push('--no-orchestrator');
   if (options.mode) args.push('--mode', options.mode);
   if (options.clean) args.push('--clean');
+  if (options.port) args.push('--port', String(options.port));
 
   await new Promise<void>((resolve, reject) => {
     const child = spawn(process.execPath, args, {

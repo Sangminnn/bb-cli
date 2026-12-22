@@ -2,11 +2,15 @@ import { CliError, isRecord } from './errors.js';
 
 export type InlineLocation = { path: string; from?: number; to?: number; start_from?: number; start_to?: number };
 
+export type ReviewMessage = { id: string; body: string };
+
 export type ReviewCommentPlan = {
   threadId: string;
   label: string;
+  filePath: string;
+  position: Record<string, unknown>;
   inline: InlineLocation;
-  bodies: string[];
+  messages: ReviewMessage[];
 };
 
 type LineRange = { start: number; end: number };
@@ -17,8 +21,8 @@ export function planReviewComments(payload: unknown, author: string): ReviewComm
   }
   return payload.threads.flatMap((thread): ReviewCommentPlan[] => {
     if (!isRecord(thread)) return [];
-    const bodies = messagesBy(thread.messages, author);
-    if (bodies.length === 0) return [];
+    const messages = messagesBy(thread.messages, author);
+    if (messages.length === 0) return [];
     const threadId = typeof thread.id === 'string' ? thread.id : '';
     const path = thread.filePath;
     const position = thread.position;
@@ -28,16 +32,16 @@ export function planReviewComments(payload: unknown, author: string): ReviewComm
     const range = lineRange(position.line);
     if (!range) throw new CliError(`REVIEW_FILE_INVALID Thread "${threadId}" has no line number.`);
     const isOldSide = position.side === 'old';
-    return [{ threadId, label: locationLabel(path, range, isOldSide), inline: inlineLocation(path, range, isOldSide), bodies }];
+    return [{ threadId, label: locationLabel(path, range, isOldSide), filePath: path, position, inline: inlineLocation(path, range, isOldSide), messages }];
   });
 }
 
-function messagesBy(messages: unknown, author: string): string[] {
+function messagesBy(messages: unknown, author: string): ReviewMessage[] {
   if (!Array.isArray(messages)) return [];
-  return messages.flatMap((message): string[] => {
+  return messages.flatMap((message): ReviewMessage[] => {
     if (!isRecord(message) || message.author !== author || typeof message.body !== 'string') return [];
     const body = message.body.trim();
-    return body ? [body] : [];
+    return body ? [{ id: typeof message.id === 'string' ? message.id : body, body }] : [];
   });
 }
 
