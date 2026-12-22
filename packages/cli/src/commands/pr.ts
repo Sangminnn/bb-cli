@@ -9,6 +9,7 @@ import { compactText, printJson, printTable } from '../format.js';
 import { checkoutPullRequest } from '../git/checkout.js';
 import { inferRepoRef, repoPath } from '../git/remote.js';
 import { prompt } from '../prompt.js';
+import { planReviewComments, type ReviewCommentPlan } from '../review-comments.js';
 import { openReviewUi } from '../review-ui.js';
 
 export function registerPr(program: Command): void {
@@ -119,6 +120,67 @@ export function registerPr(program: Command): void {
       printPr(result);
     });
 
+  pr.command('comment')
+    .description('Add a comment to a pull request, or post the comments written in a local review UI as inline comments')
+    .argument('<id>', 'pull request id')
+    .option('-R, --repo <repo>', 'workspace/repo')
+    .option('-b, --body <body>', 'comment text')
+    .option('--body-file <file>', 'read the comment text from a file')
+    .option('--from-review <file>', 'post inline comments from review UI JSON (`difit comment get --format json`); use - for stdin')
+    .option('--author <author>', 'with --from-review, post only messages written by this author', 'User')
+    .option('--dry-run', 'with --from-review, print what would be posted without posting')
+    .option('--json', 'Print raw JSON')
+    .action(async (id: string, options: { repo?: string; body?: string; bodyFile?: string; fromReview?: string; author: string; dryRun?: boolean; json?: boolean }) => {
+      const sources = [options.body, options.bodyFile, options.fromReview].filter((source) => source !== undefined);
+      if (sources.length !== 1) {
+        throw new CliError('COMMENT_SOURCE_REQUIRED Use exactly one of --body, --body-file or --from-review.');
+      }
+      const commentsPath = async () => {
+        const { client, ref } = await context(options.repo);
+        return { client, path: `${repoPath(ref)}/pullrequests/${encodeURIComponent(id)}/comments` };
+      };
+
+      if (options.fromReview === undefined) {
+        const raw = options.bodyFile === undefined ? options.body ?? '' : await readBodyFile(options.bodyFile);
+        if (!raw.trim()) throw new CliError('COMMENT_EMPTY The comment text is empty.');
+        const { client, path } = await commentsPath();
+        const result = await client.request(path, { method: 'POST', body: { content: { raw } } });
+        if (options.json) return printJson(result);
+        console.log(`Commented on pull request #${id}.`);
+        return;
+      }
+
+      const plans = planReviewComments(await readReviewFile(options.fromReview), options.author);
+      if (options.dryRun) {
+        if (options.json) return printJson(plans);
+        printReviewPlans(plans);
+        return;
+      }
+      if (plans.length === 0) throw new CliError(`COMMENT_EMPTY The review file has no comments written by "${options.author}".`);
+
+      const { client, path } = await commentsPath();
+      const posted: Array<{ threadId: string; label: string; commentIds: number[] }> = [];
+      for (const plan of plans) {
+        const commentIds: number[] = [];
+        for (const raw of plan.bodies) {
+          const parentId = commentIds[0];
+          const body = parentId === undefined ? { content: { raw }, inline: plan.inline } : { content: { raw }, parent: { id: parentId } };
+          const result = await client.request(path, { method: 'POST', body }).catch((error: unknown) => {
+            const reason = error instanceof Error ? error.message : String(error);
+            const done = posted.map((entry) => entry.threadId).concat(commentIds.length > 0 ? [plan.threadId] : []);
+            throw new CliError(`COMMENT_POST_FAILED ${plan.label}: ${reason}\nAlready posted threads: ${done.join(' ') || 'none'}`);
+          });
+          if (!isRecord(result) || typeof result.id !== 'number') throw new CliError(`COMMENT_POST_FAILED ${plan.label}: the response has no comment id.`);
+          commentIds.push(result.id);
+        }
+        posted.push({ threadId: plan.threadId, label: plan.label, commentIds });
+      }
+      if (options.json) return printJson(posted);
+      for (const entry of posted) console.log(`${entry.label}  (${entry.commentIds.length})`);
+      console.log(`Posted ${posted.reduce((total, entry) => total + entry.commentIds.length, 0)} comments on pull request #${id}.`);
+      console.log(`Posted threads: ${posted.map((entry) => entry.threadId).join(' ')}`);
+    });
+
   pr.command('attach')
     .description('Upload images to the repository downloads and print Markdown for a pull request description')
     .argument('<files...>', 'image files to upload')
@@ -169,6 +231,29 @@ async function context(repo?: string): Promise<{ client: BitbucketClient; ref: A
   const credentials = await loadCredentials();
   const ref = await inferRepoRef(repo);
   return { client: new BitbucketClient(credentials), ref };
+}
+
+async function readReviewFile(file: string): Promise<unknown> {
+  const text = await readFile(file === '-' ? '/dev/stdin' : file, 'utf8').catch(() => {
+    throw new CliError(`REVIEW_FILE_NOT_FOUND Could not read file "${file}".`);
+  });
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new CliError(`REVIEW_FILE_INVALID "${file}" is not JSON.`);
+  }
+}
+
+function printReviewPlans(plans: ReviewCommentPlan[]): void {
+  if (plans.length === 0) {
+    console.log('No comments to post.');
+    return;
+  }
+  for (const plan of plans) {
+    console.log(plan.label);
+    plan.bodies.forEach((body, index) => console.log(`  ${index === 0 ? 'comment' : 'reply'}: ${body}`));
+  }
+  console.log(`Would post ${plans.reduce((total, plan) => total + plan.bodies.length, 0)} comments in ${plans.length} threads.`);
 }
 
 type Attachment = { file: string; name: string; label: string; content: Uint8Array };
