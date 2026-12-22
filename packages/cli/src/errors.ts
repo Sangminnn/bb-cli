@@ -5,6 +5,13 @@ export class CliError extends Error {
   }
 }
 
+export class NotAuthenticatedError extends CliError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NotAuthenticatedError';
+  }
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

@@ -87,7 +87,7 @@ export function registerPr(program: Command): void {
     .option('--json', 'Print raw JSON')
     .action(async (options: { repo?: string; title?: string; body?: string; bodyFile?: string; head?: string; base: string; closeSourceBranch?: boolean; defaultReviewers?: boolean; reviewer?: string[]; json?: boolean }) => {
       if (options.body !== undefined && options.bodyFile !== undefined) {
-        throw new CliError('Use either --body or --body-file, not both.');
+        throw new CliError('BODY_CONFLICT Use either --body or --body-file, not both.');
       }
       const bodyFromFile = options.bodyFile === undefined ? undefined : await readBodyFile(options.bodyFile);
       const { client, ref } = await context(options.repo);
@@ -175,7 +175,7 @@ type Attachment = { file: string; name: string; label: string; content: Uint8Arr
 
 async function readBodyFile(file: string): Promise<string> {
   return readFile(file, 'utf8').catch(() => {
-    throw new CliError(`Could not read file "${file}".`);
+    throw new CliError(`BODY_FILE_NOT_FOUND Could not read file "${file}".`);
   });
 }
 

@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { BasicCredentials, Credentials, OAuthCredentials, StoredAuth, StoredConfig } from '../types.js';
-import { CliError, isRecord } from '../errors.js';
+import { CliError, NotAuthenticatedError, isRecord } from '../errors.js';
 import { refreshOAuthCredentials } from '../oauth.js';
 import { deleteToken, loadToken, saveToken, TokenStorage } from './keychain.js';
 
@@ -100,7 +100,7 @@ export async function loadCredentials(): Promise<Credentials> {
     return refreshed;
   }
 
-  throw new CliError('Not authenticated. Run `bb auth login` or set BITBUCKET_USERNAME and BITBUCKET_APP_PASSWORD.');
+  throw new NotAuthenticatedError('Not authenticated. Run `bb auth login` or set BITBUCKET_USERNAME and BITBUCKET_APP_PASSWORD.');
 }
 
 export async function hasCredentials(): Promise<boolean> {
