@@ -10,7 +10,7 @@ import { checkoutPullRequest } from '../git/checkout.js';
 import { inferRepoRef, repoPath } from '../git/remote.js';
 import { prompt } from '../prompt.js';
 import { planReviewComments, type ReviewCommentPlan } from '../review-comments.js';
-import { findFreePort, startLiveCommentSync } from '../review-live.js';
+import { findFreePort, firstAddedLine, startLiveCommentSync } from '../review-live.js';
 import { openReviewUi } from '../review-ui.js';
 
 export function registerPr(program: Command): void {
@@ -80,8 +80,10 @@ export function registerPr(program: Command): void {
       const port = await findFreePort();
       const commentsPath = `${repoPath(ref)}/pullrequests/${encodeURIComponent(id)}/comments`;
       console.log(`LIVE Comments you submit in the review UI are posted to pull request #${id} right away.`);
+      const noticeLocation = firstAddedLine(diff);
       const stopSync = startLiveCommentSync({
         port,
+        notice: noticeLocation && { ...noticeLocation, body: `LIVE MODE: every comment you submit on this screen is posted to pull request #${id} right away. Editing or deleting it here does not change the posted comment.` },
         postComment: async (body) => {
           const result = await client.request(commentsPath, { method: 'POST', body });
           if (!isRecord(result) || typeof result.id !== 'number') throw new CliError('The response has no comment id.');
