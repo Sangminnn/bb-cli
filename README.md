@@ -229,6 +229,22 @@ Provider behavior:
 - `auto`: picks the first available provider from `pi`, `claude`, `codex`.
 - `none`: disables agent replies.
 
+## Use With AI Agents
+
+`bb` ships a guide that teaches an AI agent how to use it. The guide lives in the CLI, so it always matches the installed version.
+
+```bash
+bb skill setup     # install a skill for Claude Code at ~/.claude/skills/bb
+bb skill show      # print the guide the skill gives agents
+bb skill remove    # remove the skill
+```
+
+The installed skill is a short stub that tells the agent to run `bb skill show`. Updating `bb` updates the guide, and the stub stays the same.
+
+- For another agent, pass its skills directory: `bb skill setup --dir ~/.agents/skills`.
+- An agent without skill support can run `bb skill show` directly.
+- `bb skill setup` does not overwrite a `bb` skill that it did not install.
+
 ## GitHub CLI Mapping
 
 | GitHub CLI | bb CLI |

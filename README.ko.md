@@ -207,6 +207,22 @@ DIFIT_AGENT_COMMAND=/path/to/agent-command
 - `auto`: 사용 가능한 provider를 `pi`, `claude`, `codex` 순서로 선택합니다.
 - `none`: agent 응답을 비활성화합니다.
 
+## AI 에이전트와 함께 쓰기
+
+`bb`에는 AI 에이전트에게 사용법을 알려 주는 가이드가 들어 있습니다. 가이드가 CLI 안에 있어서 설치된 버전과 항상 맞습니다.
+
+```bash
+bb skill setup     # Claude Code용 스킬을 ~/.claude/skills/bb 에 설치
+bb skill show      # 스킬이 에이전트에게 주는 가이드 출력
+bb skill remove    # 스킬 제거
+```
+
+설치되는 스킬은 에이전트에게 `bb skill show`를 실행하라고 알려 주는 짧은 파일입니다. `bb`를 업데이트하면 가이드가 함께 바뀌고, 설치된 파일은 그대로 둡니다.
+
+- 다른 에이전트는 그 에이전트의 스킬 폴더를 지정합니다: `bb skill setup --dir ~/.agents/skills`
+- 스킬을 지원하지 않는 에이전트는 `bb skill show`를 직접 실행하면 됩니다.
+- `bb skill setup`은 자신이 설치하지 않은 `bb` 스킬을 덮어쓰지 않습니다.
+
 ## GitHub CLI 스타일 매핑
 
 | GitHub CLI | bb CLI |
